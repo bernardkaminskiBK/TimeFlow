@@ -31,11 +31,15 @@ class ActivityBreakdownCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                'Activity breakdown',
-                style: Theme.of(context).textTheme.titleMedium,
+              Expanded(
+                child: Text(
+                  'Activity breakdown',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 12),
               Text(
                 snapshot.periodLabel,
                 style: TextStyle(
@@ -51,41 +55,54 @@ class ActivityBreakdownCard extends StatelessWidget {
           Center(
             child: SizedBox.square(
               dimension: 190,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  CustomPaint(
-                    size: const Size.square(190),
-                    painter: _DonutChartPainter(snapshot.activities),
-                  ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final centerTextWidth = constraints.maxWidth * 0.54;
+                  return Stack(
+                    alignment: Alignment.center,
                     children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          formatStatisticsDuration(snapshot.total),
-                          style: const TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 23,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
+                      CustomPaint(
+                        size: Size.square(constraints.maxWidth),
+                        painter: _DonutChartPainter(snapshot.activities),
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'TOTAL TIME',
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 8,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.3,
-                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: centerTextWidth,
+                            ),
+                            child: FittedBox(
+                              key: const ValueKey('activity-breakdown-total'),
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                formatStatisticsDuration(snapshot.total),
+                                maxLines: 1,
+                                softWrap: false,
+                                style: const TextStyle(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'TOTAL TIME',
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 8,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.3,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
+                  );
+                },
               ),
             ),
           ),

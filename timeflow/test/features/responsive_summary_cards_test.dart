@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timeflow/app/theme/app_theme.dart';
 import 'package:timeflow/features/history/presentation/widgets/weekly_summary_card.dart';
 import 'package:timeflow/features/statistics/domain/statistics_snapshot.dart';
+import 'package:timeflow/features/statistics/presentation/widgets/activity_breakdown_card.dart';
 import 'package:timeflow/features/statistics/presentation/widgets/focus_summary_card.dart';
 import 'package:timeflow/features/time_entries/domain/models/time_entry.dart';
 
@@ -43,6 +44,26 @@ void main() {
     );
     expect(find.text('123h 20m'), findsOneWidget);
     expect(find.text('100 sessions'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('breakdown total stays inside the donut center', (tester) async {
+    const snapshot = StatisticsSnapshot(
+      period: StatisticsPeriod.year,
+      total: Duration(hours: 1234, minutes: 56, seconds: 59),
+      previousTotal: Duration.zero,
+      activities: [],
+      trend: [],
+    );
+
+    await tester.pumpWidget(
+      _TestFrame(child: ActivityBreakdownCard(snapshot: snapshot)),
+    );
+
+    final total = find.byKey(const ValueKey('activity-breakdown-total'));
+    expect(total, findsOneWidget);
+    expect(tester.getSize(total).width, lessThanOrEqualTo(103));
+    expect(find.text('1234h 56m 59s'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

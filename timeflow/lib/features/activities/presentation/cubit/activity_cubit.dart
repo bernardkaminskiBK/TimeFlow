@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../domain/models/activity.dart';
 import '../../domain/repositories/activity_repository.dart';
+import '../../domain/repositories/activity_selection_repository.dart';
 import 'activity_state.dart';
 
 enum ActivityMutationResult { success, sessionLocked }
@@ -9,23 +12,33 @@ enum ActivityMutationResult { success, sessionLocked }
 class ActivityCubit extends Cubit<ActivityState> {
   ActivityCubit(
     this._repository, {
+    ActivitySelectionRepository? selectionRepository,
     bool Function()? hasSession,
     bool Function(String activityId)? isActivityLocked,
-  }) : _hasSession = hasSession ?? (() => false),
+  }) : _selectionRepository =
+           selectionRepository ?? _NoopActivitySelectionRepository(),
+       _hasSession = hasSession ?? (() => false),
        _isActivityLocked = isActivityLocked ?? ((_) => false),
        super(const ActivityState()) {
     loadActivities();
   }
 
   final ActivityRepository _repository;
+  final ActivitySelectionRepository _selectionRepository;
   final bool Function() _hasSession;
   final bool Function(String activityId) _isActivityLocked;
   final Map<String, Future<ActivityDeletionResult>> _pendingDeletions = {};
   var _idSequence = 0;
+  Future<void> _selectionWrite = Future.value();
 
   Future<void> loadActivities() async {
     try {
-      _emitActivities(await _repository.getActivities());
+      final selectedActivityId =
+          await _selectionRepository.loadSelectedActivityId();
+      _emitActivities(
+        await _repository.getActivities(),
+        preferredActivityId: selectedActivityId,
+      );
     } catch (_) {
       emit(const ActivityState(status: ActivityStatus.failure));
     }
@@ -93,6 +106,7 @@ class ActivityCubit extends Cubit<ActivityState> {
         selectedActivityId: activityId,
       ),
     );
+    _persistSelection(activityId);
     return ActivityMutationResult.success;
   }
 
@@ -133,15 +147,19 @@ class ActivityCubit extends Cubit<ActivityState> {
     }
   }
 
-  void _emitActivities(List<Activity> activities) {
+  void _emitActivities(
+    List<Activity> activities, {
+    String? preferredActivityId,
+  }) {
     final activeActivities =
         activities.where((activity) => !activity.isArchived).toList();
+    final candidateActivityId = preferredActivityId ?? state.selectedActivityId;
     final currentSelectionIsValid = activeActivities.any(
-      (activity) => activity.id == state.selectedActivityId,
+      (activity) => activity.id == candidateActivityId,
     );
     final selectedActivityId =
         currentSelectionIsValid
-            ? state.selectedActivityId
+            ? candidateActivityId
             : activeActivities.isEmpty
             ? null
             : activeActivities.first.id;
@@ -153,5 +171,31 @@ class ActivityCubit extends Cubit<ActivityState> {
         selectedActivityId: selectedActivityId,
       ),
     );
+    if (selectedActivityId != candidateActivityId) {
+      _persistSelection(selectedActivityId);
+    }
   }
+
+  void _persistSelection(String? activityId) {
+    _selectionWrite = _selectionWrite
+        .then((_) async {
+          if (activityId == null) {
+            await _selectionRepository.clearSelectedActivityId();
+          } else {
+            await _selectionRepository.saveSelectedActivityId(activityId);
+          }
+        })
+        .catchError((Object _) {});
+  }
+}
+
+class _NoopActivitySelectionRepository implements ActivitySelectionRepository {
+  @override
+  Future<String?> loadSelectedActivityId() async => null;
+
+  @override
+  Future<void> saveSelectedActivityId(String activityId) async {}
+
+  @override
+  Future<void> clearSelectedActivityId() async {}
 }

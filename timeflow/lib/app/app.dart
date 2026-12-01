@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/activities/data/repositories/drift_activity_repository.dart';
+import '../features/activities/data/repositories/shared_preferences_activity_selection_repository.dart';
 import '../features/activities/domain/repositories/activity_repository.dart';
 import '../features/activities/presentation/cubit/activity_cubit.dart';
 import '../features/history/presentation/screens/history_screen.dart';
@@ -62,6 +63,10 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
     );
     _activityCubit = ActivityCubit(
       _activityRepository,
+      selectionRepository:
+          preferences == null
+              ? null
+              : SharedPreferencesActivitySelectionRepository(preferences),
       hasSession: () => _stopwatchCubit.hasSession,
       isActivityLocked: _stopwatchCubit.isActivityLocked,
     );

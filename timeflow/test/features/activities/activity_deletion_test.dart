@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timeflow/features/activities/data/repositories/in_memory_activity_repository.dart';
 import 'package:timeflow/features/activities/domain/models/activity.dart';
 import 'package:timeflow/features/activities/domain/repositories/activity_repository.dart';
+import 'package:timeflow/features/activities/domain/repositories/activity_selection_repository.dart';
 import 'package:timeflow/features/activities/presentation/cubit/activity_cubit.dart';
 import 'package:timeflow/features/activities/presentation/cubit/activity_state.dart';
 
@@ -106,6 +107,43 @@ void main() {
   });
 
   group('Current activity selection', () {
+    test('restores the last selected activity', () async {
+      final selectionRepository = _MemoryActivitySelectionRepository();
+      final first = await _readyCubit(
+        InMemoryActivityRepository(),
+        selectionRepository: selectionRepository,
+      );
+      first.selectActivity('activity-english');
+      await selectionRepository.waitForSelection('activity-english');
+      await first.close();
+
+      final restored = await _readyCubit(
+        InMemoryActivityRepository(),
+        selectionRepository: selectionRepository,
+      );
+      addTearDown(restored.close);
+
+      expect(restored.state.selectedActivity?.id, 'activity-english');
+    });
+
+    test(
+      'replaces a stale saved selection with the first active activity',
+      () async {
+        final selectionRepository = _MemoryActivitySelectionRepository(
+          selectedActivityId: 'missing-activity',
+        );
+        final cubit = await _readyCubit(
+          InMemoryActivityRepository(),
+          selectionRepository: selectionRepository,
+        );
+        addTearDown(cubit.close);
+        await selectionRepository.waitForSelection('activity-programming');
+
+        expect(cubit.state.selectedActivity?.id, 'activity-programming');
+        expect(selectionRepository.selectedActivityId, 'activity-programming');
+      },
+    );
+
     test('selects the first active activity initially', () async {
       final cubit = await _readyCubit(InMemoryActivityRepository());
       addTearDown(cubit.close);
@@ -165,12 +203,57 @@ void main() {
   });
 }
 
-Future<ActivityCubit> _readyCubit(ActivityRepository repository) async {
-  final cubit = ActivityCubit(repository);
+Future<ActivityCubit> _readyCubit(
+  ActivityRepository repository, {
+  ActivitySelectionRepository? selectionRepository,
+}) async {
+  final cubit = ActivityCubit(
+    repository,
+    selectionRepository: selectionRepository,
+  );
   await cubit.stream.firstWhere(
     (state) => state.status == ActivityStatus.ready,
   );
   return cubit;
+}
+
+class _MemoryActivitySelectionRepository
+    implements ActivitySelectionRepository {
+  _MemoryActivitySelectionRepository({this.selectedActivityId});
+
+  String? selectedActivityId;
+  final List<({String? activityId, Completer<void> completer})> _waiters = [];
+
+  Future<void> waitForSelection(String? activityId) {
+    if (selectedActivityId == activityId) return Future.value();
+    final completer = Completer<void>();
+    _waiters.add((activityId: activityId, completer: completer));
+    return completer.future;
+  }
+
+  @override
+  Future<String?> loadSelectedActivityId() async => selectedActivityId;
+
+  @override
+  Future<void> saveSelectedActivityId(String activityId) async {
+    selectedActivityId = activityId;
+    _completeWaiters();
+  }
+
+  @override
+  Future<void> clearSelectedActivityId() async {
+    selectedActivityId = null;
+    _completeWaiters();
+  }
+
+  void _completeWaiters() {
+    for (final waiter in List.of(_waiters)) {
+      if (waiter.activityId == selectedActivityId) {
+        waiter.completer.complete();
+        _waiters.remove(waiter);
+      }
+    }
+  }
 }
 
 class _ControlledDeletionRepository implements ActivityRepository {

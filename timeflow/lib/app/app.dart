@@ -15,7 +15,9 @@ import '../features/time_entries/domain/repositories/time_entry_repository.dart'
 import '../features/time_entries/presentation/cubit/time_entry_cubit.dart';
 import '../features/timer/data/repositories/shared_preferences_stopwatch_session_repository.dart';
 import '../features/timer/presentation/cubit/stopwatch_cubit.dart';
+import '../features/timer/presentation/cubit/stopwatch_state.dart';
 import '../features/timer/presentation/screens/timer_screen.dart';
+import 'services/screen_awake_controller.dart';
 import 'splash/timeflow_splash.dart';
 import 'database/app_database.dart';
 import 'theme/app_theme.dart';
@@ -37,9 +39,12 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
   late final TimeEntryRepository _timeEntryRepository;
   late final TimeEntryCubit _timeEntryCubit;
   late final StopwatchCubit _stopwatchCubit;
+  late final ScreenAwakeController _screenAwakeController;
+  late final StreamSubscription<StopwatchState> _stopwatchSubscription;
   late final AppDatabase _database;
   var _selectedIndex = 0;
   var _showStartup = true;
+  var _lifecycleState = AppLifecycleState.resumed;
 
   @override
   void initState() {
@@ -55,6 +60,10 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
           preferences == null
               ? null
               : SharedPreferencesStopwatchSessionRepository(preferences),
+    );
+    _screenAwakeController = ScreenAwakeController();
+    _stopwatchSubscription = _stopwatchCubit.stream.listen(
+      (_) => _syncScreenAwakeState(),
     );
     unawaited(_stopwatchCubit.restore());
     _timeEntryCubit = TimeEntryCubit(
@@ -74,6 +83,8 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+    _syncScreenAwakeState();
     if (state == AppLifecycleState.resumed) {
       _stopwatchCubit.refresh();
     }
@@ -82,6 +93,8 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_stopwatchSubscription.cancel());
+    unawaited(_screenAwakeController.setEnabled(false));
     _activityCubit.close();
     _stopwatchCubit.close();
     _timeEntryCubit.close();
@@ -92,6 +105,21 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
   void _selectDestination(int index) {
     if (index > 2 || index == _selectedIndex) return;
     setState(() => _selectedIndex = index);
+    _syncScreenAwakeState();
+  }
+
+  void _finishStartup() {
+    setState(() => _showStartup = false);
+    _syncScreenAwakeState();
+  }
+
+  void _syncScreenAwakeState() {
+    final shouldStayAwake =
+        !_showStartup &&
+        _selectedIndex == 0 &&
+        _lifecycleState == AppLifecycleState.resumed &&
+        _stopwatchCubit.state.status == StopwatchStatus.running;
+    unawaited(_screenAwakeController.setEnabled(shouldStayAwake));
   }
 
   @override
@@ -128,7 +156,7 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
                 _showStartup
                     ? TimeFlowSplash(
                       key: const ValueKey('startup'),
-                      onFinished: () => setState(() => _showStartup = false),
+                      onFinished: _finishStartup,
                     )
                     : Stack(
                       key: const ValueKey('main'),

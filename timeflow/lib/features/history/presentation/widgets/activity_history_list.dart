@@ -11,6 +11,7 @@ class ActivityHistoryList extends StatelessWidget {
     required this.activities,
     required this.onEntryTap,
     this.isDayFocus = false,
+    this.hasActivityFilter = false,
     super.key,
   });
 
@@ -18,6 +19,7 @@ class ActivityHistoryList extends StatelessWidget {
   final List<Activity> activities;
   final void Function(TimeEntry entry, Activity? activity) onEntryTap;
   final bool isDayFocus;
+  final bool hasActivityFilter;
 
   static const _weekdays = [
     'MONDAY',
@@ -45,7 +47,12 @@ class ActivityHistoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (entries.isEmpty) return _EmptyHistory(isDayFocus: isDayFocus);
+    if (entries.isEmpty) {
+      return _EmptyHistory(
+        isDayFocus: isDayFocus,
+        hasActivityFilter: hasActivityFilter,
+      );
+    }
     final byActivity = {
       for (final activity in activities) activity.id: activity,
     };
@@ -97,8 +104,14 @@ class ActivityHistoryList extends StatelessWidget {
 }
 
 class _EmptyHistory extends StatelessWidget {
-  const _EmptyHistory({required this.isDayFocus});
+  const _EmptyHistory({
+    required this.isDayFocus,
+    required this.hasActivityFilter,
+  });
+
   final bool isDayFocus;
+  final bool hasActivityFilter;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 42),
@@ -111,14 +124,18 @@ class _EmptyHistory extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          isDayFocus
+          hasActivityFilter
+              ? 'No matching sessions'
+              : isDayFocus
               ? 'No sessions recorded for this day'
               : 'No sessions recorded',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 5),
         Text(
-          'Your completed sessions will appear here.',
+          hasActivityFilter
+              ? 'Try another activity or choose All activities.'
+              : 'Your completed sessions will appear here.',
           style: Theme.of(context).textTheme.bodyMedium,
           textAlign: TextAlign.center,
         ),
@@ -160,6 +177,7 @@ class _HistoryEntryCard extends StatelessWidget {
     required this.activity,
     required this.onTap,
   });
+
   final TimeEntry entry;
   final Activity? activity;
   final VoidCallback onTap;

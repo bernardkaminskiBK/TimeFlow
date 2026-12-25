@@ -7,6 +7,7 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../app/widgets/timeflow_navigation.dart';
 import '../../../activities/presentation/cubit/activity_cubit.dart';
 import '../../../activities/presentation/cubit/activity_state.dart';
+import '../../../activities/presentation/widgets/activity_picker_sheet.dart';
 import '../../../time_entries/presentation/cubit/time_entry_cubit.dart';
 import '../widgets/activity_history_list.dart';
 import '../widgets/history_date_selector.dart';
@@ -22,6 +23,39 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   DateTime? _selectedDate;
+  String? _selectedActivityId;
+
+  void _chooseActivity() {
+    final activityIds =
+        context
+            .read<TimeEntryCubit>()
+            .state
+            .entries
+            .map((entry) => entry.activityId)
+            .toSet();
+
+    final activities = context.read<ActivityCubit>().state.activities;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder:
+          (sheetContext) => ActivityPickerSheet(
+            activities:
+                activities
+                    .where((activity) => activityIds.contains(activity.id))
+                    .toList(),
+            selectedId: _selectedActivityId,
+            includeAll: true,
+            onSelected: (id) {
+              setState(() => _selectedActivityId = id);
+              Navigator.of(sheetContext).pop();
+            },
+          ),
+    );
+  }
 
   Future<void> _chooseDate() async {
     final date = await showDatePicker(
@@ -95,6 +129,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         onDateSelected:
                             (date) => setState(() => _selectedDate = date),
                         onCalendarPressed: _chooseDate,
+                        onActivityFilterPressed: _chooseActivity,
+                        hasActivityFilter: _selectedActivityId != null,
                       ),
                     ),
                   ),
@@ -127,22 +163,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               BlocBuilder<TimeEntryCubit, TimeEntryState>(
                                 builder: (context, timeEntryState) {
                                   final selectedDate = _selectedDate;
-                                  final visibleEntries =
-                                      selectedDate == null
-                                          ? timeEntryState.entries
-                                          : timeEntryState.entries
-                                              .where(
-                                                (entry) =>
-                                                    !entry.endedAt.isBefore(
-                                                      selectedDate,
-                                                    ) &&
-                                                    entry.endedAt.isBefore(
-                                                      selectedDate.add(
-                                                        const Duration(days: 1),
-                                                      ),
-                                                    ),
-                                              )
-                                              .toList(growable: false);
+                                  final selectedActivityId =
+                                      _selectedActivityId;
+                                  final visibleEntries = timeEntryState.entries
+                                      .where(
+                                        (entry) =>
+                                            (selectedActivityId == null ||
+                                                entry.activityId ==
+                                                    selectedActivityId) &&
+                                            (selectedDate == null ||
+                                                DateUtils.isSameDay(
+                                                  entry.endedAt,
+                                                  selectedDate,
+                                                )),
+                                      )
+                                      .toList(growable: false);
                                   return BlocBuilder<
                                     ActivityCubit,
                                     ActivityState
@@ -154,6 +189,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                               activities:
                                                   activityState.activities,
                                               isDayFocus: selectedDate != null,
+                                              hasActivityFilter:
+                                                  selectedActivityId != null,
                                               onEntryTap:
                                                   (entry, activity) =>
                                                       showSessionDetailSheet(

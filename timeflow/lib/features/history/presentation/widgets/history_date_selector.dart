@@ -7,12 +7,16 @@ class HistoryDateSelector extends StatefulWidget {
     required this.selectedDate,
     required this.onDateSelected,
     required this.onCalendarPressed,
+    required this.onActivityFilterPressed,
+    required this.hasActivityFilter,
     super.key,
   });
 
   final DateTime? selectedDate;
   final ValueChanged<DateTime> onDateSelected;
   final VoidCallback onCalendarPressed;
+  final VoidCallback onActivityFilterPressed;
+  final bool hasActivityFilter;
 
   @override
   State<HistoryDateSelector> createState() => _HistoryDateSelectorState();
@@ -114,6 +118,26 @@ class _HistoryDateSelectorState extends State<HistoryDateSelector> {
                 Icons.calendar_today_outlined,
                 size: 17,
                 color: AppColors.textSecondary,
+              ),
+            ),
+            IconButton(
+              tooltip:
+                  widget.hasActivityFilter
+                      ? 'Filter by activity (active)'
+                      : 'Filter by activity',
+              onPressed: widget.onActivityFilterPressed,
+              visualDensity: VisualDensity.compact,
+              icon: Badge(
+                isLabelVisible: widget.hasActivityFilter,
+                backgroundColor: AppColors.cyan,
+                child: Icon(
+                  Icons.filter_list_rounded,
+                  size: 19,
+                  color:
+                      widget.hasActivityFilter
+                          ? AppColors.cyan
+                          : AppColors.textSecondary,
+                ),
               ),
             ),
           ],

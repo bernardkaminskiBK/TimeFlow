@@ -14,7 +14,8 @@ import java.util.*
 class TimerReceiver : BroadcastReceiver() {
     companion object {
         private const val ID = 731
-        private const val CHANNEL = "tracking"
+        private const val LEGACY_CHANNEL = "tracking"
+        private const val CHANNEL = "stopwatch_v2"
         private const val PERMISSION = "android.permission.POST_NOTIFICATIONS"
         private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         var live: MethodChannel? = null
@@ -29,7 +30,7 @@ class TimerReceiver : BroadcastReceiver() {
             if (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED
             ) {
-                val prefs = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE)
+                val prefs = context.getSharedPreferences(LEGACY_CHANNEL, Context.MODE_PRIVATE)
                 if (context is Activity && data["ask"] == true && !prefs.getBoolean("asked", false)) {
                     prefs.edit().putBoolean("asked", true).apply()
                     context.requestPermissions(arrayOf(PERMISSION), ID)
@@ -38,13 +39,29 @@ class TimerReceiver : BroadcastReceiver() {
             }
 
             val builder = if (Build.VERSION.SDK_INT >= 26) {
-                manager.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "Stopwatch", NotificationManager.IMPORTANCE_LOW)
-                )
-                Notification.Builder(context, CHANNEL)
+                // Android cannot raise an existing channel's importance. Keep user
+                // overrides, including disabled notifications, on the original channel.
+                val previous = manager.getNotificationChannel(LEGACY_CHANNEL)
+                val customized = previous != null && (
+                    previous.importance != NotificationManager.IMPORTANCE_LOW ||
+                        previous.lockscreenVisibility in Notification.VISIBILITY_SECRET..Notification.VISIBILITY_PUBLIC ||
+                        (Build.VERSION.SDK_INT >= 29 && previous.hasUserSetImportance())
+                    )
+                val channel = if (customized) LEGACY_CHANNEL else CHANNEL
+                if (channel == CHANNEL && manager.getNotificationChannel(channel) == null) {
+                    // Low importance notifications can be hidden on the lock screen.
+                    val stopwatch = NotificationChannel(
+                        channel, "Stopwatch", NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        setSound(null, null)
+                        enableVibration(false)
+                    }
+                    manager.createNotificationChannel(stopwatch)
+                }
+                Notification.Builder(context, channel)
             } else {
                 @Suppress("DEPRECATION")
-                Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
+                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
             }
 
             val running = data["status"] == "running"
@@ -54,6 +71,7 @@ class TimerReceiver : BroadcastReceiver() {
                 .setAction("timeflow.open").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
             builder.setSmallIcon(R.drawable.ic_timer)
+                .setCategory(Notification.CATEGORY_STOPWATCH)
                 .setContentTitle(data["name"] as String)
                 .setContentText(
                     if (running) "Running" else

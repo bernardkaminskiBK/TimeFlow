@@ -86,7 +86,7 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
     _lifecycleState = state;
     _syncScreenAwakeState();
     if (state == AppLifecycleState.resumed) {
-      _stopwatchCubit.refresh();
+      unawaited(_stopwatchCubit.syncAfterWake());
     }
   }
 

@@ -33,10 +33,13 @@ class StopwatchCubit extends Cubit<StopwatchState> {
   final ElapsedTimeSource _elapsedTimeSource;
   final SessionClock _sessionClock;
   final DateTime Function() _now;
+
   Timer? _ticker;
+  Future<void>? _wakeSync;
   Duration _accumulated = Duration.zero;
   DateTime? _lastResumedAt;
   SessionClockSnapshot? _lastClockSnapshot;
+
   var _isSaving = false;
   var _isRestoring = false;
 
@@ -45,7 +48,10 @@ class StopwatchCubit extends Cubit<StopwatchState> {
   bool isActivityLocked(String activityId) =>
       state.hasSession && state.activityId == activityId;
 
-  Duration get _elapsed => _accumulated + _elapsedTimeSource.elapsed;
+  Duration _sleepAdjustment = Duration.zero;
+
+  Duration get _elapsed =>
+      _accumulated + _elapsedTimeSource.elapsed + _sleepAdjustment;
 
   Future<void> restore() async {
     if (_isRestoring || state.hasSession) return;
@@ -94,6 +100,7 @@ class StopwatchCubit extends Cubit<StopwatchState> {
     if (state.hasSession) {
       return StopwatchCommandResult.sessionAlreadyExists;
     }
+
     if (activityId == null || activityId.isEmpty) {
       return StopwatchCommandResult.noSelectedActivity;
     }
@@ -111,20 +118,27 @@ class StopwatchCubit extends Cubit<StopwatchState> {
         startedAt: _lastResumedAt,
       ),
     );
+
     _startTicker();
     _lastClockSnapshot = await _sessionClock.snapshot();
+
     await _persistSession();
     return StopwatchCommandResult.success;
   }
 
   Future<StopwatchCommandResult> pause() async {
+    if (_wakeSync != null) await _wakeSync;
+
     if (state.status != StopwatchStatus.running) {
       return StopwatchCommandResult.invalidTransition;
     }
+
     _freezeElapsedSource();
     _ticker?.cancel();
     _emitSession(StopwatchStatus.paused);
+
     await _persistSession();
+
     return StopwatchCommandResult.success;
   }
 
@@ -133,6 +147,7 @@ class StopwatchCubit extends Cubit<StopwatchState> {
         state.status != StopwatchStatus.stopped) {
       return StopwatchCommandResult.invalidTransition;
     }
+
     _lastResumedAt = _now();
     _lastClockSnapshot = null;
     _elapsedTimeSource
@@ -146,20 +161,28 @@ class StopwatchCubit extends Cubit<StopwatchState> {
         elapsed: _elapsed,
       ),
     );
+
     _startTicker();
     _lastClockSnapshot = await _sessionClock.snapshot();
+
     await _persistSession();
+
     return StopwatchCommandResult.success;
   }
 
   Future<StopwatchCommandResult> stop() async {
+    if (_wakeSync != null) await _wakeSync;
+
     if (state.status != StopwatchStatus.running &&
         state.status != StopwatchStatus.paused) {
       return StopwatchCommandResult.invalidTransition;
     }
+
     if (state.status == StopwatchStatus.running) _freezeElapsedSource();
+
     _ticker?.cancel();
     _emitSession(StopwatchStatus.stopped, endedAt: _now());
+
     await _persistSession();
     return StopwatchCommandResult.success;
   }
@@ -172,11 +195,13 @@ class StopwatchCubit extends Cubit<StopwatchState> {
     final activityId = state.activityId;
     final startedAt = state.startedAt;
     final endedAt = state.endedAt;
+
     if (activityId == null || startedAt == null || endedAt == null) {
       return StopwatchCommandResult.invalidTransition;
     }
 
     _isSaving = true;
+
     try {
       final createdAt = _now();
       await _repository.saveEntry(
@@ -202,6 +227,33 @@ class StopwatchCubit extends Cubit<StopwatchState> {
     }
     await _reset();
     return StopwatchCommandResult.success;
+  }
+
+  /// Reconcile the live stopwatch with Android's sleep-inclusive clock.
+  /// Keep the original segment anchor so repeated wakeups count sleep once.
+  Future<void> syncAfterWake() {
+    return _wakeSync ??= _syncClock().whenComplete(() {
+      _wakeSync = null;
+    });
+  }
+
+  Future<void> _syncClock() async {
+    if (state.status != StopwatchStatus.running) return;
+
+    final anchor = _lastClockSnapshot;
+
+    if (anchor != null) {
+      final current = await _sessionClock.snapshot();
+
+      if (isClosed || !identical(anchor, _lastClockSnapshot)) return;
+
+      if (current != null && current.bootCount == anchor.bootCount) {
+        final segment = current.elapsedRealtime - anchor.elapsedRealtime;
+        _sleepAdjustment = _nonNegative(segment - _elapsedTimeSource.elapsed);
+      }
+    }
+
+    refresh();
   }
 
   void refresh() {
@@ -230,11 +282,13 @@ class StopwatchCubit extends Cubit<StopwatchState> {
         session.bootCount != null &&
         currentClock.bootCount == session.bootCount &&
         savedElapsedRealtime != null;
+
     if (sameBoot) {
       return _nonNegative(currentClock.elapsedRealtime - savedElapsedRealtime);
     }
 
     final lastResumedAt = session.lastResumedAt;
+
     return lastResumedAt == null
         ? Duration.zero
         : _nonNegative(now.difference(lastResumedAt));
@@ -245,6 +299,7 @@ class StopwatchCubit extends Cubit<StopwatchState> {
 
   void _freezeElapsedSource() {
     _accumulated = _elapsed;
+    _sleepAdjustment = Duration.zero;
     _elapsedTimeSource
       ..stop()
       ..reset();

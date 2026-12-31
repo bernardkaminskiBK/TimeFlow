@@ -112,6 +112,43 @@ void main() {
       );
     });
 
+    test('counts deep sleep once and excludes sleep while paused', () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.close);
+      await fixture.cubit.start('activity-programming');
+      fixture.advance(const Duration(seconds: 5));
+      fixture.sessionClock.advance(const Duration(minutes: 10));
+      fixture.wallClock = fixture.wallClock.add(const Duration(hours: 1));
+      await fixture.cubit.syncAfterWake();
+      await fixture.cubit.syncAfterWake();
+      expect(
+        fixture.cubit.state.elapsed,
+        const Duration(minutes: 10, seconds: 5),
+      );
+
+      await fixture.cubit.pause();
+      fixture.sessionClock.advance(const Duration(minutes: 20));
+      await fixture.cubit.syncAfterWake();
+      await fixture.cubit.resume();
+      fixture.advance(const Duration(seconds: 3));
+      await fixture.cubit.stop();
+      await fixture.cubit.save();
+      final entries = await fixture.repository.getEntries();
+      expect(entries.single.duration, const Duration(minutes: 10, seconds: 8));
+    });
+
+    test('stop waits for a pending wake correction', () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.close);
+      await fixture.cubit.start('activity-programming');
+      fixture.sessionClock.advance(const Duration(minutes: 8));
+      final wake = fixture.cubit.syncAfterWake();
+      await fixture.cubit.stop();
+      await wake;
+      expect(fixture.cubit.state.status, StopwatchStatus.stopped);
+      expect(fixture.cubit.state.elapsed, const Duration(minutes: 8));
+    });
+
     test('refresh catches up after time passes in the background', () async {
       final fixture = _Fixture();
       addTearDown(fixture.close);

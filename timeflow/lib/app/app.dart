@@ -17,6 +17,7 @@ import '../features/timer/data/repositories/shared_preferences_stopwatch_session
 import '../features/timer/presentation/cubit/stopwatch_cubit.dart';
 import '../features/timer/presentation/cubit/stopwatch_state.dart';
 import '../features/timer/presentation/screens/timer_screen.dart';
+import 'services/timer_notification.dart';
 import 'services/screen_awake_controller.dart';
 import 'splash/timeflow_splash.dart';
 import 'database/app_database.dart';
@@ -39,9 +40,11 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
   late final TimeEntryRepository _timeEntryRepository;
   late final TimeEntryCubit _timeEntryCubit;
   late final StopwatchCubit _stopwatchCubit;
+  late final TimerNotification _notification;
   late final ScreenAwakeController _screenAwakeController;
   late final StreamSubscription<StopwatchState> _stopwatchSubscription;
   late final AppDatabase _database;
+
   var _selectedIndex = 0;
   var _showStartup = true;
   var _lifecycleState = AppLifecycleState.resumed;
@@ -65,7 +68,6 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
     _stopwatchSubscription = _stopwatchCubit.stream.listen(
       (_) => _syncScreenAwakeState(),
     );
-    unawaited(_stopwatchCubit.restore());
     _timeEntryCubit = TimeEntryCubit(
       _timeEntryRepository,
       hasSession: () => _stopwatchCubit.hasSession,
@@ -79,6 +81,12 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
       hasSession: () => _stopwatchCubit.hasSession,
       isActivityLocked: _stopwatchCubit.isActivityLocked,
     );
+    _notification = TimerNotification(
+      _stopwatchCubit,
+      _activityCubit,
+      () => _selectDestination(0),
+    );
+    unawaited(_stopwatchCubit.restore().then((_) => _notification.update()));
   }
 
   @override
@@ -86,7 +94,11 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
     _lifecycleState = state;
     _syncScreenAwakeState();
     if (state == AppLifecycleState.resumed) {
-      unawaited(_stopwatchCubit.syncAfterWake());
+      unawaited(
+        _stopwatchCubit.syncAfterWake().then(
+          (_) => _notification.update(force: true),
+        ),
+      );
     }
   }
 
@@ -95,6 +107,7 @@ class _TimeFlowAppState extends State<TimeFlowApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_stopwatchSubscription.cancel());
     unawaited(_screenAwakeController.setEnabled(false));
+    _notification.dispose();
     _activityCubit.close();
     _stopwatchCubit.close();
     _timeEntryCubit.close();

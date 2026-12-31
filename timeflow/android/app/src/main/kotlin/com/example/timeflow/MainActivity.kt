@@ -8,8 +8,29 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private lateinit var timerChannel: MethodChannel
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        if (TimerReceiver.live === timerChannel) TimerReceiver.live = null
+        timerChannel.setMethodCallHandler(null)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == "timeflow.open") timerChannel.invokeMethod("open", null)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        timerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "timeflow/timer")
+        timerChannel.setMethodCallHandler { call, result ->
+            if (call.method == "show") {
+                TimerReceiver.live = timerChannel
+                TimerReceiver.show(this, call.arguments())
+                result.success(null)
+            } else result.notImplemented()
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "timeflow/screen_awake",
